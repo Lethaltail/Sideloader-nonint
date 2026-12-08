@@ -39,6 +39,7 @@ import plist;
 import constants;
 import server.applicationinformation;
 import server.applesrpsession;
+import server.remoteanisette;
 import utils;
 
 enum gsaUserAgent = "AuthKit/1 (Macintosh; OS X 26.5.2)";
@@ -166,27 +167,34 @@ package class AppleAccount {
 
             log.debug_("2FA with trusted device needed.");
             // 2FA is needed
-            auto otp = adi.requestOTP(-2);
-            auto time = Clock.currTime();
-
             Request request = Request();
             request.sslSetVerifyPeer(false); // FIXME: SSL pin
 
-            request.addHeaders(cast(string[string]) [
-                "X-Apple-I-MD": Base64.encode(otp.oneTimePassword),
-                "X-Apple-I-MD-M": Base64.encode(otp.machineIdentifier),
-                "X-Apple-I-MD-RINFO": "17106176",
+            string[string] headers;
+            if (remoteAnisetteEnabled()) {
+                headers = remoteAnisetteHttpHeaders();
+                headers["Content-Type"] = "text/x-xml-plist";
+                headers["Accept"] = "*/*";
+            } else {
+                auto otp = adi.requestOTP(-2);
+                auto time = Clock.currTime();
+                headers = cast(string[string]) [
+                    "X-Apple-I-MD": Base64.encode(otp.oneTimePassword),
+                    "X-Apple-I-MD-M": Base64.encode(otp.machineIdentifier),
+                    "X-Apple-I-MD-RINFO": "17106176",
 
-                "X-Apple-I-Client-Time": time.stripMilliseconds().toISOExtString(),
-                "X-Apple-Locale": locale(),
-                "X-Apple-I-TimeZone": time.timezone.dstName,
+                    "X-Apple-I-Client-Time": time.stripMilliseconds().toISOExtString(),
+                    "X-Apple-Locale": locale(),
+                    "X-Apple-I-TimeZone": time.timezone.dstName,
 
-                "X-Apple-Identity-Token": identityToken,
+                    "X-Mme-Client-Info": androidClientInfo,
 
-                "X-Mme-Client-Info": androidClientInfo,
+                    "User-Agent": applicationInformation.applicationName
+                ];
+            }
+            headers["X-Apple-Identity-Token"] = identityToken;
 
-                "User-Agent": gsaUserAgent
-            ]);
+            request.addHeaders(headers);
             request.addHeaders(applicationInformation.headers);
 
             // sends code to the trusted devices
@@ -260,10 +268,10 @@ package class AppleAccount {
         request.sslSetVerifyPeer(false); // FIXME: SSL pin
 
         string[string] gsaAuthHeaders = [
-            "Content-Type": "text/xml",
-            "Accept": "text/xml",
-            "X-Mme-Client-Info": androidClientInfo,
-            "User-Agent": applicationInformation.applicationName
+            "Content-Type": remoteAnisetteEnabled() ? "text/x-xml-plist" : "text/xml",
+            "Accept": remoteAnisetteEnabled() ? "*/*" : "text/xml",
+            "X-Mme-Client-Info": remoteAnisetteEnabled() ? remoteAnisetteClientInfo() : androidClientInfo,
+            "User-Agent": remoteAnisetteEnabled() ? remoteAnisetteUserAgent() : applicationInformation.applicationName
         ];
         foreach (headerName, headerValue; applicationInformation.headers) {
             gsaAuthHeaders[headerName] = headerValue;
@@ -305,8 +313,10 @@ package class AppleAccount {
         log.trace(request1Str);
 
         log.debug_("Sending first auth request...");
-        auto response1Result = gsaAuthPost(gsaAuthHeaders, urls["gsService"], request1Str);
-        auto response1Str = response1Result.body;
+        // With a remote (Mac) Anisette, post to GSA directly. The Android URL
+        // bag points gsService at gsd.apple.com, which Apple's edge may refuse.
+        string authUrl = remoteAnisetteEnabled() ? "https://gsa.apple.com/grandslam/GsService2" : urls["gsService"];
+        auto response1Str = request.post(authUrl, request1Str).responseBody().data!string();
         log.trace(response1Str);
         if (!response1Result.ok) {
             return AppleLoginResponse(AppleLoginError(AppleLoginErrorCode.unableToSignIn, format!"Apple GSA auth failed after %d attempts (last HTTP %s, non-plist body). Body: %s"(response1Result.attempts, response1Result.code, response1Str)));
@@ -344,8 +354,7 @@ package class AppleAccount {
         log.trace(request2Str);
 
         log.debug_("Sending the second request...");
-        auto response2Result = gsaAuthPost(gsaAuthHeaders, urls["gsService"], request2Str);
-        auto response2Str = response2Result.body;
+        auto response2Str = request.post(authUrl, request2Str).responseBody().data!string();
         log.trace(response2Str);
         if (!response2Result.ok) {
             return AppleLoginResponse(AppleLoginError(AppleLoginErrorCode.unableToSignIn, format!"Apple GSA auth failed after %d attempts (last HTTP %s, non-plist body). Body: %s"(response2Result.attempts, response2Result.code, response2Str)));
@@ -438,14 +447,23 @@ package class AppleAccount {
             // even though the sign-in above had to claim Android (else -80046).
             Request tokenRequest = Request();
             tokenRequest.sslSetVerifyPeer(false); // FIXME: SSL pin
-            tokenRequest.addHeaders(cast(string[string]) [
-                "Content-Type": "text/xml",
-                "Accept": "text/xml",
-                "X-Mme-Client-Info": macClientInfo,
-                "User-Agent": "akd/1.0 CFNetwork/808.1.4"
-            ]);
+            string[string] tokenHeaders;
+            if (remoteAnisetteEnabled()) {
+                tokenHeaders = remoteAnisetteHttpHeaders();
+                tokenHeaders["Content-Type"] = "text/x-xml-plist";
+                tokenHeaders["Accept"] = "*/*";
+            } else {
+                tokenHeaders = cast(string[string]) [
+                    "Content-Type": "text/xml",
+                    "Accept": "text/xml",
+                    "X-Mme-Client-Info": macClientInfo,
+                    "User-Agent": "akd/1.0 CFNetwork/808.1.4"
+                ];
+            }
+            tokenRequest.addHeaders(tokenHeaders);
             tokenRequest.addHeaders(applicationInformation.headers);
-            auto response3Str = tokenRequest.post(urls["gsService"], request3Str, "text/xml").responseBody().data!string();
+            string tokenUrl = remoteAnisetteEnabled() ? "https://gsa.apple.com/grandslam/GsService2" : urls["gsService"];
+            auto response3Str = tokenRequest.post(tokenUrl, request3Str, remoteAnisetteEnabled() ? "text/x-xml-plist" : "text/xml").responseBody().data!string();
             log.trace(response3Str);
             if (!response3Result.ok) {
                 return AppleLoginResponse(AppleLoginError(AppleLoginErrorCode.unableToSignIn, format!"Apple GSA auth failed after %d attempts (last HTTP %s, non-plist body). Body: %s"(response3Result.attempts, response3Result.code, response3Str)));
@@ -505,6 +523,10 @@ package class AppleAccount {
     }
 
     private static Plist clientProvidedData(ApplicationInformation applicationInformation, Device device, ADI adi) {
+        if (remoteAnisetteEnabled()) {
+            return remoteAnisetteClientProvidedData();
+        }
+
         auto otp = adi.requestOTP(-2);
 
         return dict(
@@ -536,39 +558,54 @@ package class AppleAccount {
 
     package Plist sendRequest(string url, Plist request) {
         auto rq = Request();
-
-        auto otp = adi.requestOTP(-2);
-        auto time = Clock.currTime();
-
         rq.sslSetVerifyPeer(false); // FIXME: SSL pin
         rq.addHeaders(cast(string[string]) [
-            "Content-Type": "text/xml",
-            "Accept": "text/xml",
+            "Content-Type": remoteAnisetteEnabled() ? "text/x-xml-plist" : "text/xml",
+            "Accept": remoteAnisetteEnabled() ? "*/*" : "text/xml",
             "Accept-Language": "en-us",
-            "User-Agent": gsaUserAgent,
+            "User-Agent": remoteAnisetteEnabled() ? remoteAnisetteUserAgent() : applicationInformation.applicationName
 
-            "X-Apple-I-Identity-Id": adsid,
-            "X-Apple-GS-Token": token,
+        if (remoteAnisetteEnabled()) {
+            auto headers = remoteAnisetteHttpHeaders();
+            headers["Content-Type"] = "text/x-xml-plist";
+            headers["Accept"] = "text/x-xml-plist";
+            headers["Accept-Language"] = "en-us";
+            headers["X-Apple-I-Identity-Id"] = adsid;
+            headers["X-Apple-GS-Token"] = token;
+            rq.addHeaders(headers);
+        } else {
+            auto otp = adi.requestOTP(-2);
+            auto time = Clock.currTime();
 
-            "X-Apple-I-MD-M": Base64.encode(otp.machineIdentifier),
-            "X-Apple-I-MD": Base64.encode(otp.oneTimePassword),
-            "X-Apple-I-MD-LU": device.localUserUUID(),
-            "X-Apple-I-MD-RINFO": RINFO,
+            rq.addHeaders(cast(string[string]) [
+                "Content-Type": "text/xml",
+                "Accept": "text/xml",
+                "Accept-Language": "en-us",
+                "User-Agent": appInfo.applicationName,
 
-            "X-Mme-Device-Id": device.uniqueDeviceIdentifier(),
-            // The developer services token is bound to the Mac claim it was issued for.
-            "X-Mme-Client-Info": macClientInfo,
+                "X-Apple-I-Identity-Id": adsid,
+                "X-Apple-GS-Token": token,
 
-            "X-Apple-I-Client-Time": time.stripMilliseconds().toISOExtString(),
-            "X-Apple-Locale": locale(),
-            "X-Apple-I-TimeZone": time.timezone.dstName,
-        ]);
+                "X-Apple-I-MD-M": Base64.encode(otp.machineIdentifier),
+                "X-Apple-I-MD": Base64.encode(otp.oneTimePassword),
+                "X-Apple-I-MD-LU": device.localUserUUID(),
+                "X-Apple-I-MD-RINFO": RINFO,
+
+                "X-Mme-Device-Id": device.uniqueDeviceIdentifier(),
+                // The developer services token is bound to the Mac claim it was issued for.
+                "X-Mme-Client-Info": macClientInfo,
+
+                "X-Apple-I-Client-Time": time.stripMilliseconds().toISOExtString(),
+                "X-Apple-Locale": locale(),
+                "X-Apple-I-TimeZone": time.timezone.dstName,
+            ]);
+        }
 
         // Application information
         rq.addHeaders(appInfo.headers);
         Response httpResponse;
         if (request !is null) {
-            httpResponse = rq.post(url, request.toXml(), "text/xml");
+            httpResponse = rq.post(url, request.toXml(), remoteAnisetteEnabled() ? "text/x-xml-plist" : "text/xml");
         } else {
             httpResponse = rq.get(url);
         }
