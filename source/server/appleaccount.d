@@ -183,7 +183,7 @@ package class AppleAccount {
 
                 "X-Apple-Identity-Token": identityToken,
 
-                "X-Mme-Client-Info": "<MacBookPro13,2> <macOS;13.1;22C65> <com.apple.AuthKit/1 (com.apple.dt.Xcode/3594.4.19)>",
+                "X-Mme-Client-Info": androidClientInfo,
 
                 "User-Agent": gsaUserAgent
             ]);
@@ -260,10 +260,10 @@ package class AppleAccount {
         request.sslSetVerifyPeer(false); // FIXME: SSL pin
 
         string[string] gsaAuthHeaders = [
-            "Content-Type": "text/x-xml-plist",
-            "Accept": "text/x-xml-plist",
-            "X-Mme-Client-Info": device.serverFriendlyDescription,
-            "User-Agent": gsaUserAgent
+            "Content-Type": "text/xml",
+            "Accept": "text/xml",
+            "X-Mme-Client-Info": androidClientInfo,
+            "User-Agent": applicationInformation.applicationName
         ];
         foreach (headerName, headerValue; applicationInformation.headers) {
             gsaAuthHeaders[headerName] = headerValue;
@@ -434,8 +434,18 @@ package class AppleAccount {
             string request3Str = request3.toXml();
             log.trace(request3Str);
 
-            auto response3Result = gsaAuthPost(gsaAuthHeaders, urls["gsService"], request3Str);
-            auto response3Str = response3Result.body;
+            // Apple only issues the Xcode token when this request claims a Mac,
+            // even though the sign-in above had to claim Android (else -80046).
+            Request tokenRequest = Request();
+            tokenRequest.sslSetVerifyPeer(false); // FIXME: SSL pin
+            tokenRequest.addHeaders(cast(string[string]) [
+                "Content-Type": "text/xml",
+                "Accept": "text/xml",
+                "X-Mme-Client-Info": macClientInfo,
+                "User-Agent": "akd/1.0 CFNetwork/808.1.4"
+            ]);
+            tokenRequest.addHeaders(applicationInformation.headers);
+            auto response3Str = tokenRequest.post(urls["gsService"], request3Str, "text/xml").responseBody().data!string();
             log.trace(response3Str);
             if (!response3Result.ok) {
                 return AppleLoginResponse(AppleLoginError(AppleLoginErrorCode.unableToSignIn, format!"Apple GSA auth failed after %d attempts (last HTTP %s, non-plist body). Body: %s"(response3Result.attempts, response3Result.code, response3Str)));
@@ -532,8 +542,8 @@ package class AppleAccount {
 
         rq.sslSetVerifyPeer(false); // FIXME: SSL pin
         rq.addHeaders(cast(string[string]) [
-            "Content-Type": "text/x-xml-plist",
-            "Accept": "text/x-xml-plist",
+            "Content-Type": "text/xml",
+            "Accept": "text/xml",
             "Accept-Language": "en-us",
             "User-Agent": gsaUserAgent,
 
@@ -546,7 +556,8 @@ package class AppleAccount {
             "X-Apple-I-MD-RINFO": RINFO,
 
             "X-Mme-Device-Id": device.uniqueDeviceIdentifier(),
-            "X-Mme-Client-Info": device.serverFriendlyDescription(),
+            // The developer services token is bound to the Mac claim it was issued for.
+            "X-Mme-Client-Info": macClientInfo,
 
             "X-Apple-I-Client-Time": time.stripMilliseconds().toISOExtString(),
             "X-Apple-Locale": locale(),
@@ -557,7 +568,7 @@ package class AppleAccount {
         rq.addHeaders(appInfo.headers);
         Response httpResponse;
         if (request !is null) {
-            httpResponse = rq.post(url, request.toXml(), "text/x-xml-plist");
+            httpResponse = rq.post(url, request.toXml(), "text/xml");
         } else {
             httpResponse = rq.get(url);
         }
