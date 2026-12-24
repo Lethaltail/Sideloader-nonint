@@ -1,12 +1,14 @@
-# [Sideloader](https://github.com/Dadoum/Sideloader)
+# [Sideloader](https://github.com/Dadoum/Sideloader) TEST BUILD
 
-*The missing open-source iOS sideloader.*
+*The broken open-source iOS sideloader.*
 
 Sideloader is an application made to install third-party applications on iOS devices.
 
 You can see it as an open-source replacement of _Cydia Impactor_.
 
-## This fork (sideloader-nonint)
+## This fork (sideloader-nonint (branch 12-23-26))
+
+# TEST BUILD - I HAVE NO IDEA WHAT I'M DOING
 
 Rebased recently on [the SpaceGrey fork](https://github.com/SpaceGrey/Sideloader)
 (macOS 15 CLI fork of [Dadoum/Sideloader](https://github.com/Dadoum/Sideloader).)
@@ -19,6 +21,7 @@ What changed relative to upstream:
 - Signing defaults to a single thread (parallel botan hashing SIGSEGV on macOS 15 + LDC 1.41).
 - botan 1.13.6 and Provision are vendored with LDC 1.41 compile fixes.
 - [Fixes](https://github.com/ALI-remote/Sideloader/commits/main/) cherry-picked due to the recent Sep 2026 Apple signing infrastructure changes. 
+- [More bloody fixes](https://github.com/tsukii12/Sideloader/commits/fix/apple-platform-claims) that I tried to cherry pick tonight.
 
 Build the macOS CLI:
 
