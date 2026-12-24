@@ -316,7 +316,8 @@ package class AppleAccount {
         // With a remote (Mac) Anisette, post to GSA directly. The Android URL
         // bag points gsService at gsd.apple.com, which Apple's edge may refuse.
         string authUrl = remoteAnisetteEnabled() ? "https://gsa.apple.com/grandslam/GsService2" : urls["gsService"];
-        auto response1Str = request.post(authUrl, request1Str).responseBody().data!string();
+        auto response1Result = gsaAuthPost(gsaAuthHeaders, authUrl, request1Str);
+        auto response1Str = response1Result.body;
         log.trace(response1Str);
         if (!response1Result.ok) {
             return AppleLoginResponse(AppleLoginError(AppleLoginErrorCode.unableToSignIn, format!"Apple GSA auth failed after %d attempts (last HTTP %s, non-plist body). Body: %s"(response1Result.attempts, response1Result.code, response1Str)));
@@ -354,7 +355,8 @@ package class AppleAccount {
         log.trace(request2Str);
 
         log.debug_("Sending the second request...");
-        auto response2Str = request.post(authUrl, request2Str).responseBody().data!string();
+        auto response2Result = gsaAuthPost(gsaAuthHeaders, authUrl, request2Str);
+        auto response2Str = response2Result.body;
         log.trace(response2Str);
         if (!response2Result.ok) {
             return AppleLoginResponse(AppleLoginError(AppleLoginErrorCode.unableToSignIn, format!"Apple GSA auth failed after %d attempts (last HTTP %s, non-plist body). Body: %s"(response2Result.attempts, response2Result.code, response2Str)));
@@ -445,8 +447,6 @@ package class AppleAccount {
 
             // Apple only issues the Xcode token when this request claims a Mac,
             // even though the sign-in above had to claim Android (else -80046).
-            Request tokenRequest = Request();
-            tokenRequest.sslSetVerifyPeer(false); // FIXME: SSL pin
             string[string] tokenHeaders;
             if (remoteAnisetteEnabled()) {
                 tokenHeaders = remoteAnisetteHttpHeaders();
@@ -460,10 +460,12 @@ package class AppleAccount {
                     "User-Agent": "akd/1.0 CFNetwork/808.1.4"
                 ];
             }
-            tokenRequest.addHeaders(tokenHeaders);
-            tokenRequest.addHeaders(applicationInformation.headers);
+            foreach (headerName, headerValue; applicationInformation.headers) {
+                tokenHeaders[headerName] = headerValue;
+            }
             string tokenUrl = remoteAnisetteEnabled() ? "https://gsa.apple.com/grandslam/GsService2" : urls["gsService"];
-            auto response3Str = tokenRequest.post(tokenUrl, request3Str, remoteAnisetteEnabled() ? "text/x-xml-plist" : "text/xml").responseBody().data!string();
+            auto response3Result = gsaAuthPost(tokenHeaders, tokenUrl, request3Str);
+            auto response3Str = response3Result.body;
             log.trace(response3Str);
             if (!response3Result.ok) {
                 return AppleLoginResponse(AppleLoginError(AppleLoginErrorCode.unableToSignIn, format!"Apple GSA auth failed after %d attempts (last HTTP %s, non-plist body). Body: %s"(response3Result.attempts, response3Result.code, response3Str)));
@@ -559,25 +561,19 @@ package class AppleAccount {
     package Plist sendRequest(string url, Plist request) {
         auto rq = Request();
         rq.sslSetVerifyPeer(false); // FIXME: SSL pin
-        rq.addHeaders(cast(string[string]) [
-            "Content-Type": remoteAnisetteEnabled() ? "text/x-xml-plist" : "text/xml",
-            "Accept": remoteAnisetteEnabled() ? "*/*" : "text/xml",
-            "Accept-Language": "en-us",
-            "User-Agent": remoteAnisetteEnabled() ? remoteAnisetteUserAgent() : applicationInformation.applicationName
-
+        string[string] headers;
         if (remoteAnisetteEnabled()) {
-            auto headers = remoteAnisetteHttpHeaders();
+            headers = remoteAnisetteHttpHeaders();
             headers["Content-Type"] = "text/x-xml-plist";
             headers["Accept"] = "text/x-xml-plist";
             headers["Accept-Language"] = "en-us";
             headers["X-Apple-I-Identity-Id"] = adsid;
             headers["X-Apple-GS-Token"] = token;
-            rq.addHeaders(headers);
         } else {
             auto otp = adi.requestOTP(-2);
             auto time = Clock.currTime();
 
-            rq.addHeaders(cast(string[string]) [
+            headers = cast(string[string]) [
                 "Content-Type": "text/xml",
                 "Accept": "text/xml",
                 "Accept-Language": "en-us",
@@ -598,10 +594,11 @@ package class AppleAccount {
                 "X-Apple-I-Client-Time": time.stripMilliseconds().toISOExtString(),
                 "X-Apple-Locale": locale(),
                 "X-Apple-I-TimeZone": time.timezone.dstName,
-            ]);
+            ];
         }
 
         // Application information
+        rq.addHeaders(headers);
         rq.addHeaders(appInfo.headers);
         Response httpResponse;
         if (request !is null) {
