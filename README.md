@@ -99,6 +99,9 @@ see [this link](https://slproweb.com/products/Win32OpenSSL.html))
 2. Download the most recent version of Sideloader from https://github.com/Dadoum/Sideloader/actions.
 3. Use the following command to sideload the SideStore.ipa file (if there are errors, try running the command again):
 	`sideloader install SideStore.ipa -i`
+
+	The CLI remembers the session (not your password) in `account.plist` in its configuration folder,
+	so later commands don't ask you to log in again. Keep that file private, and delete it to log out.
 4. Enable Developer Mode on your iPhone if it's not already enabled.
 5. Use the following command to generate the pairing file and send it to your phone:
 	`sideloader tool run 0`

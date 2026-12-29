@@ -85,6 +85,19 @@ class DeveloperSession {
         this.appleAccount = appleAccount;
     }
 
+    string accountIdentityId() {
+        return appleAccount.identityId();
+    }
+
+    string accountGsToken() {
+        return appleAccount.gsToken();
+    }
+
+    static DeveloperSession restore(Device device, ADI adi, string appleId, string adsid, string token) {
+        // The URL bag is only needed for password/2FA login.
+        return new DeveloperSession(new AppleAccount(device, adi, XcodeApplicationInformation, null, appleId, adsid, token));
+    }
+
     static DeveloperLoginResponse login(Device device, ADI adi, string appleId, string password, TFAHandlerDelegate tfaHandler) {
         auto log = getLogger();
         log.infoF!"Creating DeveloperSession for %s..."(appleId);

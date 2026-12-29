@@ -84,6 +84,14 @@ package class AppleAccount {
         return appleIdentifier;
     }
 
+    package string identityId() {
+        return adsid;
+    }
+
+    package string gsToken() {
+        return token;
+    }
+
     package this(Device device, ADI adi, ApplicationInformation appInfo, string[string] urlBag, string appleId, string adsid, string token) {
         this.device = device;
         this.adi = adi;
@@ -592,6 +600,9 @@ package class AppleAccount {
         }
 
         auto response = Plist.fromXml(httpResponse.responseBody.data!string());
+        if (response is null) {
+            throw new Exception(format!"Apple returned a non-plist response (HTTP %d)."(httpResponse.code));
+        }
         getLogger().trace(response.toXml());
 
         return response;

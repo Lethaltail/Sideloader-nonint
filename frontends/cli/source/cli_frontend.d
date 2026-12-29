@@ -99,19 +99,73 @@ string readPasswordLine(string prompt) {
     }
 }
 
+string accountSessionPath() {
+    return systemConfigurationPath().buildPath("account.plist");
+}
+
+void saveAccountSession(DeveloperSession session) {
+    auto log = getLogger();
+    try {
+        auto path = accountSessionPath();
+        file.mkdirRecurse(path.dirName());
+        // Restrict access before the token is written.
+        file.write(path, "");
+        version (Posix) {
+            import std.conv : octal;
+            file.setAttributes(path, octal!600);
+        }
+        file.write(path, dict(
+            "appleId", session.appleId().pl,
+            "adsid", session.accountIdentityId().pl,
+            "token", session.accountGsToken().pl,
+        ).toXml());
+        log.infoF!"Saved the session for %s to %s."(session.appleId(), path);
+    } catch (Exception e) {
+        log.warnF!"Could not save the session: %s"(e.msg);
+    }
+}
+
+DeveloperSession loadAccountSession(Device device, ADI adi) {
+    auto log = getLogger();
+    auto path = accountSessionPath();
+    if (!file.exists(path)) {
+        return null;
+    }
+
+    try {
+        auto saved = Plist.fromXml(cast(string) file.read(path)).dict();
+        auto session = DeveloperSession.restore(device, adi,
+            saved["appleId"].str().native(),
+            saved["adsid"].str().native(),
+            saved["token"].str().native());
+
+        return session.listTeams().match!(
+            (DeveloperTeam[] _) {
+                log.infoF!"Restored the saved session for %s."(session.appleId());
+                return session;
+            },
+            (DeveloperPortalError err) {
+                log.warnF!"The saved session was rejected: %s"(err.description);
+                return cast(DeveloperSession) null;
+            }
+        );
+    } catch (Exception e) {
+        log.warnF!"Could not restore the saved session: %s"(e.msg);
+        return null;
+    }
+}
+
 DeveloperSession login(Device device, ADI adi, bool interactive) {
     auto log = getLogger();
 
     log.info("Logging in...");
 
-    DeveloperSession account;
+    if (auto saved = loadAccountSession(device, adi)) {
+        return saved;
+    }
 
-    // TODO Keyring stuff
-    // ...
-
-    if (account) return null;
     if (!interactive) {
-        log.error("You are not logged in. (use `sidestore login` to log-in, or add `-i` to make us ask you the account)");
+        log.error("You are not logged in. (add `-i` to enter your Apple ID; the session is then remembered)");
         return null;
     }
 
@@ -140,10 +194,13 @@ DeveloperSession login(Device device, ADI adi, bool interactive) {
             } while (submitCode(code).match!((Success _) => false, (ReloginNeeded _) => false, (AppleLoginError _) => true));
         })
     .match!(
-        (DeveloperSession session) => session,
+        (DeveloperSession session) {
+            saveAccountSession(session);
+            return session;
+        },
         (AppleLoginError error) {
             log.errorF!"Can't log-in! %s (%d)"(error.description, error);
-            return null;
+            return cast(DeveloperSession) null;
         }
     );
 }
