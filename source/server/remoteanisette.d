@@ -168,20 +168,27 @@ string remoteAnisetteClientInfo() {
 Plist remoteAnisetteClientProvidedData() {
     auto headers = remoteAnisetteHeaders();
     PlistDict dict = new PlistDict();
-    foreach (key, value; headers) {
+    foreach (key; ["X-Mme-Device-Id", "X-Apple-I-MD", "X-Apple-I-MD-M"]) {
+        string value;
+        foreach (header, headerValue; headers) {
+            if (header.toLower() == key.toLower()) {
+                value = headerValue;
+                break;
+            }
+        }
+        if (value.length == 0) {
+            throw new Exception(format!"Anisette response is missing required %s data."(key));
+        }
         dict[key] = value.pl;
     }
 
-    // Same extras Sideloader already sends with anisette data.
-    dict["X-Mme-Client-Info"] = macClientInfo.pl;
-    dict["User-Agent"] = remoteAnisetteUserAgent().pl;
-    dict["capp"] = "Xcode".pl;
-    dict["bootstrap"] = true.pl;
-    dict["icscrec"] = true.pl;
+    dict["bootstrap"] = "true".pl;
+    dict["icscrec"] = "true".pl;
     dict["loc"] = "en_US".pl;
-    dict["pbe"] = false.pl;
-    dict["prkgen"] = true.pl;
+    dict["pbe"] = "false".pl;
+    dict["prkgen"] = "true".pl;
     dict["svct"] = "iCloud".pl;
+    dict["capp"] = "Xcode".pl;
 
     return dict;
 }
