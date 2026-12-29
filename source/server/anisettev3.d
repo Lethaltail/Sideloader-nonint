@@ -62,8 +62,10 @@ private string statePath(string serverUrl, string configurationPath) {
 private void restrictPermissions(string path, bool directory = false) {
     version (Posix) {
         import core.sys.posix.sys.stat : chmod, S_IRUSR, S_IWUSR, S_IRWXU;
+        import core.sys.posix.sys.types : mode_t;
         auto mode = directory ? S_IRWXU : S_IRUSR | S_IWUSR;
-        if (chmod(path.toStringz(), mode) != 0) {
+        // mode_t is narrower than int on macOS.
+        if (chmod(path.toStringz(), cast(mode_t) mode) != 0) {
             throw new Exception("Failed to restrict permissions on Anisette state.");
         }
     }
