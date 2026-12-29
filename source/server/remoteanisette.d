@@ -18,18 +18,19 @@ import slf4d;
 import plist;
 
 import constants;
+import server.anisettev3 : fetchV3AnisetteHeaders;
+import server.anisettewebsocket : AnisetteV3UnavailableException;
 
-// Client for classic Anisette v1 servers (GET / returns a JSON object with
-// the X-Apple-* and X-Mme-* headers). Those servers run on a Mac, so the
-// headers match Apple's platform check, unlike the Android ADI libraries.
+// Use stateful Anisette v3 first, then support classic servers that expose
+// their headers directly at GET /.
 //
 // Servers are picked automatically. A manual override can be set with
 // SIDELOADER_ANISETTE_URL or <config>/anisette_url; set it to "local" (or
 // "none") to keep using the local Android ADI libraries instead.
 
 private immutable string[] defaultAnisetteServers = [
-    "https://mac-ani.jkcoxson.com",
-    "https://ani.iloader.app"
+    "https://ani.iloader.app",
+    "https://mac-ani.jkcoxson.com"
 ];
 
 private string[string] headersCache;
@@ -81,7 +82,34 @@ string remoteAnisetteUserAgent() {
     return "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0";
 }
 
-private void fetchHeaders() {
+private string[string] fetchClassicHeaders(string url) {
+    Request request = Request();
+    request.sslSetVerifyPeer(false); // FIXME: SSL pin
+    request.timeout = 10.seconds;
+
+    auto response = request.get(url);
+    if (response.code != 200) {
+        throw new Exception(format!"Anisette server returned HTTP status %d."(response.code));
+    }
+
+    auto json = parseJSON(response.responseBody().data!string());
+    if (json.type != JSONType.object) {
+        throw new Exception("expected a JSON object");
+    }
+
+    string[string] headers;
+    foreach (key, value; json.object) {
+        if (value.type == JSONType.string) {
+            headers[key] = value.str();
+        }
+    }
+    if (!("X-Apple-I-MD" in headers) || !("X-Apple-I-MD-M" in headers)) {
+        throw new Exception("the response did not contain X-Apple-I-MD/X-Apple-I-MD-M");
+    }
+    return headers;
+}
+
+private void fetchHeaders(string[string] applicationHeaders) {
     auto urls = anisetteServerUrls();
     if (urls.length == 0) {
         return;
@@ -91,35 +119,34 @@ private void fetchHeaders() {
     Exception lastError;
 
     foreach (url; urls) {
+        Exception v3Error;
         try {
-            Request request = Request();
-            request.sslSetVerifyPeer(false); // FIXME: SSL pin
-            request.timeout = 10.seconds;
-
-            auto body = request.get(url).responseBody().data!string();
-            auto json = parseJSON(body);
-            if (json.type != JSONType.object) {
-                throw new Exception("expected a JSON object");
-            }
-
-            string[string] headers;
-            foreach (key, value; json.object) {
-                if (value.type == JSONType.string) {
-                    headers[key] = value.str();
-                }
-            }
-            if (!("X-Apple-I-MD" in headers) || !("X-Apple-I-MD-M" in headers)) {
-                throw new Exception("the response did not contain X-Apple-I-MD/X-Apple-I-MD-M");
-            }
-
+            auto headers = fetchV3AnisetteHeaders(url, configurationPath, applicationHeaders);
             headersCache = headers;
             lastFetchUnix = Clock.currTime().toUnixTime();
             lastUrl = url;
-            log.infoF!"Fetched Anisette headers from %s."(url);
+            log.infoF!"Fetched Anisette v3 headers from %s."(url);
             return;
+        } catch (AnisetteV3UnavailableException ex) {
+            v3Error = ex;
         } catch (Exception ex) {
             lastError = ex;
-            log.warnF!"Anisette server %s failed: %s"(url, ex.msg);
+            log.warnF!"Anisette server %s v3 flow failed: %s"(url, ex.msg);
+            continue;
+        }
+        log.debugF!"Anisette v3 request to %s failed: %s"(url, v3Error.msg);
+
+        try {
+            auto headers = fetchClassicHeaders(url);
+            headersCache = headers;
+            lastFetchUnix = Clock.currTime().toUnixTime();
+            lastUrl = url;
+            log.warnF!"Anisette v3 unavailable at %s; using legacy headers."(url);
+            return;
+        } catch (Exception classicError) {
+            lastError = new Exception(format!"v3 failed: %s; legacy failed: %s"(
+                v3Error is null ? "unknown" : v3Error.msg, classicError.msg));
+            log.warnF!"Anisette server %s failed: %s"(url, lastError.msg);
         }
     }
 
@@ -127,7 +154,7 @@ private void fetchHeaders() {
         urls.join(", "), lastError is null ? "unknown" : lastError.msg));
 }
 
-private void refreshIfNeeded() {
+private void refreshIfNeeded(string[string] applicationHeaders) {
     auto urls = anisetteServerUrls();
     if (urls.length == 0) {
         return;
@@ -135,29 +162,29 @@ private void refreshIfNeeded() {
 
     auto now = Clock.currTime().toUnixTime();
     if (headersCache.length == 0 || !urls.canFind(lastUrl) || now - lastFetchUnix > 50) {
-        fetchHeaders();
+        fetchHeaders(applicationHeaders);
     }
 }
 
-void refreshRemoteAnisetteHeaders() {
+void refreshRemoteAnisetteHeaders(string[string] applicationHeaders) {
     if (remoteAnisetteEnabled()) {
-        fetchHeaders();
+        fetchHeaders(applicationHeaders);
     }
 }
 
-string[string] remoteAnisetteHeaders() {
+string[string] remoteAnisetteHeaders(string[string] applicationHeaders) {
     if (!remoteAnisetteEnabled()) {
         return null;
     }
-    refreshIfNeeded();
+    refreshIfNeeded(applicationHeaders);
     return headersCache.dup;
 }
 
-string remoteAnisetteHeader(string key) {
+string remoteAnisetteHeader(string key, string[string] applicationHeaders) {
     if (!remoteAnisetteEnabled()) {
         return null;
     }
-    refreshIfNeeded();
+    refreshIfNeeded(applicationHeaders);
     foreach (name, value; headersCache) {
         if (name == key || name.toLower() == key.toLower()) {
             return value;
@@ -171,8 +198,8 @@ string remoteAnisetteClientInfo() {
 }
 
 // The "client provided data" dictionary sent inside GrandSlam requests.
-Plist remoteAnisetteClientProvidedData() {
-    auto headers = remoteAnisetteHeaders();
+Plist remoteAnisetteClientProvidedData(string[string] applicationHeaders) {
+    auto headers = remoteAnisetteHeaders(applicationHeaders);
     PlistDict dict = new PlistDict();
     foreach (key; ["X-Mme-Device-Id", "X-Apple-I-MD", "X-Apple-I-MD-M"]) {
         string value;
@@ -201,8 +228,8 @@ Plist remoteAnisetteClientProvidedData() {
 
 // HTTP headers to put on developer/API requests. The remote server already
 // provides every Anisette header, including the device identifiers.
-string[string] remoteAnisetteHttpHeaders() {
-    auto headers = remoteAnisetteHeaders();
+string[string] remoteAnisetteHttpHeaders(string[string] applicationHeaders) {
+    auto headers = remoteAnisetteHeaders(applicationHeaders);
     string[string] result;
     foreach (key, value; headers) {
         result[key] = value;

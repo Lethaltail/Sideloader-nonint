@@ -120,7 +120,7 @@ package class AppleAccount {
 
             string[string] headers;
             if (remoteAnisetteEnabled()) {
-                headers = remoteAnisetteHttpHeaders();
+                headers = remoteAnisetteHttpHeaders(applicationInformation.headers);
                 headers["Content-Type"] = "text/x-xml-plist";
                 headers["Accept"] = "*/*";
             } else {
@@ -212,7 +212,7 @@ package class AppleAccount {
         auto log = getLogger();
 
         log.info("Logging in...");
-        refreshRemoteAnisetteHeaders();
+        refreshRemoteAnisetteHeaders(applicationInformation.headers);
 
         appleId = appleId.toLower();
 
@@ -421,7 +421,7 @@ package class AppleAccount {
             tokenRequest.sslSetVerifyPeer(false); // FIXME: SSL pin
             string[string] tokenHeaders;
             if (remoteAnisetteEnabled()) {
-                tokenHeaders = remoteAnisetteHttpHeaders();
+                tokenHeaders = remoteAnisetteHttpHeaders(applicationInformation.headers);
                 tokenHeaders["Content-Type"] = "text/x-xml-plist";
                 tokenHeaders["Accept"] = "*/*";
                 tokenHeaders["Connection"] = "close";
@@ -495,7 +495,7 @@ package class AppleAccount {
 
     private static Plist clientProvidedData(ApplicationInformation applicationInformation, Device device, ADI adi) {
         if (remoteAnisetteEnabled()) {
-            return remoteAnisetteClientProvidedData();
+            return remoteAnisetteClientProvidedData(applicationInformation.headers);
         }
 
         auto otp = adi.requestOTP(-2);
@@ -531,7 +531,7 @@ package class AppleAccount {
         rq.sslSetVerifyPeer(false); // FIXME: SSL pin
 
         if (remoteAnisetteEnabled()) {
-            auto headers = remoteAnisetteHttpHeaders();
+            auto headers = remoteAnisetteHttpHeaders(appInfo.headers);
             headers["Content-Type"] = "text/x-xml-plist";
             headers["Accept"] = "text/x-xml-plist";
             headers["Accept-Language"] = "en-us";
