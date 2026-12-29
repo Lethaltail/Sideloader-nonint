@@ -182,6 +182,10 @@ package class AppleAccount {
                 };
             } else if (urlBagKey == "secondaryAuth") {
                 submitCode = (string code) {
+                    request.addHeaders([
+                        "Content-Type": "application/json",
+                        "Accept": "application/json"
+                    ]);
                     auto result = request.post("https://gsa.apple.com/auth/verify/phone/securitycode",
                         format!`{"securityCode": {"code": "%s"}, "phoneNumber": {"id": 1}, "mode": "sms"}`(code),
                         "application/json"
