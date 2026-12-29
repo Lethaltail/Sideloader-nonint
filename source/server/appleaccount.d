@@ -212,6 +212,7 @@ package class AppleAccount {
         auto log = getLogger();
 
         log.info("Logging in...");
+        refreshRemoteAnisetteHeaders();
 
         appleId = appleId.toLower();
 

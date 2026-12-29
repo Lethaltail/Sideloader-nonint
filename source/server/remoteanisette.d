@@ -139,6 +139,12 @@ private void refreshIfNeeded() {
     }
 }
 
+void refreshRemoteAnisetteHeaders() {
+    if (remoteAnisetteEnabled()) {
+        fetchHeaders();
+    }
+}
+
 string[string] remoteAnisetteHeaders() {
     if (!remoteAnisetteEnabled()) {
         return null;
