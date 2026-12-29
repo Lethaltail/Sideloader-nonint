@@ -165,8 +165,15 @@ package class AppleAccount {
             // submits the given code to Apple servers
             AppleSecondaryActionResponse response = AppleSecondaryActionResponse(AppleLoginError(AppleLoginErrorCode.no2FAAttempt, "2FA has not been completed."));
             AppleSecondaryActionResponse delegate(string) submitCode;
+            // The one-time password may have expired while the user was typing the code.
+            void refreshAnisette() {
+                if (remoteAnisetteEnabled()) {
+                    request.addHeaders(remoteAnisetteHttpHeaders(applicationInformation.headers));
+                }
+            }
             if (urlBagKey == "trustedDeviceSecondaryAuth") {
                 submitCode = (string code) {
+                    refreshAnisette();
                     request.addHeaders(["security-code": code]);
                     auto codeValidationPlist = Plist.fromXml(request.get(urls["validateCode"]).responseBody().data!string()).dict();
                     log.traceF!"Trusted device 2FA response: %s"(codeValidationPlist.toXml());
@@ -182,6 +189,7 @@ package class AppleAccount {
                 };
             } else if (urlBagKey == "secondaryAuth") {
                 submitCode = (string code) {
+                    refreshAnisette();
                     request.addHeaders([
                         "Content-Type": "application/json",
                         "Accept": "application/json"
@@ -474,7 +482,15 @@ package class AppleAccount {
                 string identityToken = Base64.encode(cast(ubyte[]) (adsid ~ ":" ~ idmsToken));
                 return nextStepHandler(identityToken, urls, secondaryActionKey, canIgnore).match!(
                     (AppleLoginError error) => AppleLoginResponse(error),
-                    (ReloginNeeded _) => login(applicationInformation, device, adi, appleId, password, nextStepHandler),
+                    (ReloginNeeded _) => login(applicationInformation, device, adi, appleId, password,
+                        (string token, string[string] urlBag, string key, bool ignorable) {
+                            // Asking again would loop forever and keep sending codes.
+                            if (key == "trustedDeviceSecondaryAuth" || key == "secondaryAuth") {
+                                return AppleSecondaryActionResponse(AppleLoginError(AppleLoginErrorCode.no2FAAttempt,
+                                    "Apple accepted the 2FA code but is requesting 2FA again."));
+                            }
+                            return nextStepHandler(token, urlBag, key, ignorable);
+                        }),
                     (Success _) => completeAuthentication(),
                 );
             case 433: /+ anisetteReprovisionRequired +/

@@ -247,6 +247,10 @@ private string[string] jsonHeaders(string url, AnisetteState state) {
         headers[key] = value.str();
     }
     headers["X-Mme-Device-Id"] = deviceId(state);
+    // Required by the 2FA endpoints.
+    auto routingInfo = "X-Apple-I-MD-RINFO" in data.object;
+    headers["X-Apple-I-MD-RINFO"] = routingInfo !is null && routingInfo.type == JSONType.string
+        ? routingInfo.str() : "17106176";
     return headers;
 }
 
