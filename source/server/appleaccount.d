@@ -221,7 +221,7 @@ package class AppleAccount {
 
         request.addHeaders([
             "Content-Type": remoteAnisetteEnabled() ? "text/x-xml-plist" : "text/xml",
-            "Accept": remoteAnisetteEnabled() ? "*/*" : "text/xml",
+            "Accept": remoteAnisetteEnabled() ? "text/x-xml-plist" : "text/xml",
             "Connection": "close",
 
             // "X-Mme-Device-Id": device.uniqueDeviceIdentifier,
