@@ -268,9 +268,30 @@ package class AppleAccount {
         // With a remote (Mac) Anisette, post to GSA directly. The Android URL
         // bag points gsService at gsd.apple.com, which Apple's edge may refuse.
         string authUrl = remoteAnisetteEnabled() ? "https://gsa.apple.com/grandslam/GsService2" : urls["gsService"];
-        auto response1Str = request.post(authUrl, request1Str).responseBody().data!string();
+        auto response1Http = request.post(authUrl, request1Str);
+        if (response1Http.code != 200) {
+            auto error = format!"Apple authentication request returned HTTP status %d."(response1Http.code);
+            log.error(error);
+            return AppleLoginResponse(AppleLoginError(AppleLoginErrorCode.unableToSignIn, error));
+        }
+
+        auto response1Str = response1Http.responseBody().data!string();
         log.trace(response1Str);
-        auto response1 = Plist.fromXml(response1Str)["Response"];
+        auto response1Plist = Plist.fromXml(response1Str);
+        if (response1Plist is null || response1Plist.nodeType() != PlistType.PLIST_DICT) {
+            auto error = "Apple authentication response is not a valid plist response.";
+            log.error(error);
+            return AppleLoginResponse(AppleLoginError(AppleLoginErrorCode.unableToSignIn, error));
+        }
+
+        auto response1Value = "Response" in response1Plist.dict();
+        if (response1Value is null || response1Value.nodeType() != PlistType.PLIST_DICT) {
+            auto error = "Apple authentication response is missing a valid Response dictionary.";
+            log.error(error);
+            return AppleLoginResponse(AppleLoginError(AppleLoginErrorCode.unableToSignIn, error));
+        }
+
+        auto response1 = response1Value.dict();
         log.debug_("First auth request OK.");
 
         auto error1 = response1["Status"].dict().validateStatus();
