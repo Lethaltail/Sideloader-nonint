@@ -46,4 +46,4 @@ enum androidClientInfo = "<Pixel 8><Android; 14; UQ1A.240205.004><com.apple.Auth
 
 // The Xcode token request and everything Apple's developer services see after
 // it must claim a Mac, otherwise Apple answers -80046.
-enum macClientInfo = "<MacBookPro13,2> <macOS;13.1;22C65> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+enum macClientInfo = "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";

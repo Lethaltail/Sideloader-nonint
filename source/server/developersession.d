@@ -28,7 +28,10 @@ struct None {}
 
 alias DeveloperLoginResponse = SumType!(DeveloperSession, AppleLoginError);
 enum XcodeApplicationInformation = ApplicationInformation("Xcode", "com.apple.gs.xcode.auth", [
-    "X-Xcode-Version": "14.2 (14C18)",
+    "X-Apple-Client-App-Name": "Xcode",
+    "X-Apple-I-Client-Bundle-Id": "com.apple.dt.Xcode",
+    "X-Apple-I-SRL-NO": "C02000000000",
+    "X-Xcode-Version": "27.0 (27A5218g)",
     "X-Apple-App-Info": "com.apple.gs.xcode.auth"
 ]);
 

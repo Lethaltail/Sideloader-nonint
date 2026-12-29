@@ -217,6 +217,7 @@ package class AppleAccount {
         request.addHeaders([
             "Content-Type": remoteAnisetteEnabled() ? "text/x-xml-plist" : "text/xml",
             "Accept": remoteAnisetteEnabled() ? "*/*" : "text/xml",
+            "Connection": "close",
 
             // "X-Mme-Device-Id": device.uniqueDeviceIdentifier,
             // A remote Anisette server supplies a matching (Mac) platform claim.
@@ -265,9 +266,8 @@ package class AppleAccount {
         log.trace(request1Str);
 
         log.debug_("Sending first auth request...");
-        // With a remote (Mac) Anisette, post to GSA directly. The Android URL
-        // bag points gsService at gsd.apple.com, which Apple's edge may refuse.
-        string authUrl = remoteAnisetteEnabled() ? "https://gsa.apple.com/grandslam/GsService2" : urls["gsService"];
+        string authUrl = urls["gsService"];
+        log.debugF!"Using GrandSlam service URL %s"(authUrl);
         auto response1Http = request.post(authUrl, request1Str);
         if (response1Http.code != 200) {
             auto error = format!"Apple authentication request returned HTTP status %d."(response1Http.code);
@@ -419,17 +419,19 @@ package class AppleAccount {
                 tokenHeaders = remoteAnisetteHttpHeaders();
                 tokenHeaders["Content-Type"] = "text/x-xml-plist";
                 tokenHeaders["Accept"] = "*/*";
+                tokenHeaders["Connection"] = "close";
             } else {
                 tokenHeaders = cast(string[string]) [
                     "Content-Type": "text/xml",
                     "Accept": "text/xml",
+                    "Connection": "close",
                     "X-Mme-Client-Info": macClientInfo,
-                    "User-Agent": "akd/1.0 CFNetwork/808.1.4"
+                    "User-Agent": remoteAnisetteUserAgent()
                 ];
             }
             tokenRequest.addHeaders(tokenHeaders);
             tokenRequest.addHeaders(applicationInformation.headers);
-            string tokenUrl = remoteAnisetteEnabled() ? "https://gsa.apple.com/grandslam/GsService2" : urls["gsService"];
+            string tokenUrl = urls["gsService"];
             auto response3Str = tokenRequest.post(tokenUrl, request3Str, remoteAnisetteEnabled() ? "text/x-xml-plist" : "text/xml").responseBody().data!string();
             log.trace(response3Str);
 
@@ -502,7 +504,6 @@ package class AppleAccount {
             "X-Apple-I-MD-M", Base64.encode(otp.machineIdentifier).pl,
             "X-Apple-I-MD-RINFO", RINFO.pl,
 
-            "X-Apple-I-SRL-NO", "0".pl,
             "X-Apple-I-TimeZone", Clock.currTime(UTC()).timezone().dstName().pl,
             "X-Apple-Locale", locale().pl,
 
@@ -510,7 +511,7 @@ package class AppleAccount {
             "X-Mme-Device-Id", device.uniqueDeviceIdentifier.pl,
             // Miscellaneous headers took from a real request
             "bootstrap", true.pl,
-            // "capp": applicationInformation.applicationName.pl,
+            "capp", "Xcode".pl,
             // "ckgen": true.pl,
             "icscrec", true.pl,
             "loc", locale().pl,

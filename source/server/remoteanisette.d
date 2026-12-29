@@ -17,6 +17,8 @@ import slf4d;
 
 import plist;
 
+import constants;
+
 // Client for classic Anisette v1 servers (GET / returns a JSON object with
 // the X-Apple-* and X-Mme-* headers). Those servers run on a Mac, so the
 // headers match Apple's platform check, unlike the Android ADI libraries.
@@ -76,7 +78,7 @@ bool remoteAnisetteEnabled() {
 }
 
 string remoteAnisetteUserAgent() {
-    return "akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0";
+    return "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0";
 }
 
 private void fetchHeaders() {
@@ -159,7 +161,7 @@ string remoteAnisetteHeader(string key) {
 }
 
 string remoteAnisetteClientInfo() {
-    return remoteAnisetteHeader("X-MMe-Client-Info");
+    return macClientInfo;
 }
 
 // The "client provided data" dictionary sent inside GrandSlam requests.
@@ -171,6 +173,9 @@ Plist remoteAnisetteClientProvidedData() {
     }
 
     // Same extras Sideloader already sends with anisette data.
+    dict["X-Mme-Client-Info"] = macClientInfo.pl;
+    dict["User-Agent"] = remoteAnisetteUserAgent().pl;
+    dict["capp"] = "Xcode".pl;
     dict["bootstrap"] = true.pl;
     dict["icscrec"] = true.pl;
     dict["loc"] = "en_US".pl;
@@ -189,6 +194,7 @@ string[string] remoteAnisetteHttpHeaders() {
     foreach (key, value; headers) {
         result[key] = value;
     }
+    result["X-Mme-Client-Info"] = macClientInfo;
     result["User-Agent"] = remoteAnisetteUserAgent();
     return result;
 }
